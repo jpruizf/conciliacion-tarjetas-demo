@@ -1,0 +1,19 @@
+﻿{
+  "tolerances": {
+    "ARS": 0.20,
+    "USD": 0.10
+  },
+  "fx": {
+    "default_usd_to_ars": 1150.00,
+    "allow_auto_usd_to_ars": true
+  },
+  "matching": {
+    "text_similarity_threshold": 0.75,
+    "strip_prefixes": ["K MERPAGO*", "MERPAGO*", "MP*", "K DLO*", "DLO*", "*"],
+    "consolidated_keywords": {
+      "viaticos": ["VIATICO", "VIATICOS"],
+      "insumos": ["INSUMO", "INSUMOS"],
+      "pagos": ["PAGO TARJETA", "PAGO SALDO TARJETA"]
+    }
+  }
+}
