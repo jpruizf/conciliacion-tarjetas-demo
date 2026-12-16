@@ -58,6 +58,26 @@ def _find_col(columns: list[str], candidates: tuple[str, ...]) -> str | None:
     return None
 
 
+def _read_excel_auto_header(
+    path: str | Path,
+    sheet_name: str | int,
+    fecha_cands: tuple[str, ...],
+    det_cands: tuple[str, ...],
+) -> pd.DataFrame:
+    raw = pd.read_excel(path, sheet_name=sheet_name, header=None)
+    header_row = 0
+    for idx in range(min(30, len(raw))):
+        vals = [str(v).strip().upper() for v in raw.iloc[idx].tolist() if pd.notna(v)]
+        has_fecha = any(any(fc in v for fc in fecha_cands) for v in vals)
+        has_det = any(any(dc in v for dc in det_cands) for v in vals)
+        if has_fecha and has_det:
+            header_row = idx
+            break
+    df = pd.read_excel(path, sheet_name=sheet_name, header=header_row)
+    df.columns = [str(c).strip() for c in df.columns]
+    return df
+
+
 def _is_control_row(detail: str) -> bool:
     up = detail.upper().strip()
     return any(up.startswith(k) for k in CONTROL_KEYWORDS)
@@ -75,18 +95,21 @@ class ExcelNormalizer:
         self.rules = rules
 
     def load_erp(self, path: str | Path, sheet_name: str | int = 0) -> tuple[list[ERPMovement], int]:
-        df = pd.read_excel(path, sheet_name=sheet_name)
-        df.columns = [str(c).strip() for c in df.columns]
+        fecha_cands = ("FECHA", "FEC", "DATE")
+        det_cands = ("DETALLE", "DESCRIPCION", "CONCEPTO", "REFERENCIA")
+        df = _read_excel_auto_header(path, sheet_name, fecha_cands, det_cands)
 
         col_id = _find_col(df.columns.tolist(), ("ID", "CODIGO"))
-        col_fecha = _find_col(df.columns.tolist(), ("FECHA", "DATE"))
-        col_det = _find_col(df.columns.tolist(), ("DETALLE", "DESCRIPCION", "CONCEPTO"))
+        col_fecha = _find_col(df.columns.tolist(), fecha_cands)
+        col_det = _find_col(df.columns.tolist(), det_cands)
         col_debe = _find_col(df.columns.tolist(), ("DEBE",))
         col_haber = _find_col(df.columns.tolist(), ("HABER",))
         col_imp = _find_col(df.columns.tolist(), ("IMPORTE", "MONTO", "TOTAL"))
 
         if not col_fecha or not col_det:
-            raise ValueError("El Excel ERP debe contener columnas de Fecha y Detalle/Descripción.")
+            raise ValueError(
+                f"El Excel ERP debe contener columnas de Fecha y Detalle/Descripción. Columnas detectadas: {df.columns.tolist()}"
+            )
 
         movements: list[ERPMovement] = []
         incidencias = 0
@@ -96,7 +119,7 @@ class ExcelNormalizer:
             detalle_raw = str(row.get(col_det, "") or "").strip()
             fecha = _to_date(row.get(col_fecha))
             if not detalle_raw or detalle_raw.lower() == "nan" or fecha is None:
-                if detalle_raw and not _is_control_row(detalle_raw):
+                if detalle_raw and detalle_raw.lower() != "nan" and not _is_control_row(detalle_raw):
                     incidencias += 1
                 continue
             if _is_control_row(detalle_raw):
@@ -136,18 +159,21 @@ class ExcelNormalizer:
         return movements, incidencias
 
     def load_visa(self, path: str | Path, sheet_name: str | int = 0) -> tuple[list[VISAMovement], int]:
-        df = pd.read_excel(path, sheet_name=sheet_name)
-        df.columns = [str(c).strip() for c in df.columns]
+        fecha_cands = ("FECHA", "FEC", "DATE")
+        det_cands = ("DETALLE", "DESCRIPCION", "COMERCIO", "ESTABLECIMIENTO", "CONCEPTO", "REFERENCIA")
+        df = _read_excel_auto_header(path, sheet_name, fecha_cands, det_cands)
 
         col_id = _find_col(df.columns.tolist(), ("ID", "CODIGO"))
-        col_fecha = _find_col(df.columns.tolist(), ("FECHA", "DATE"))
-        col_det = _find_col(df.columns.tolist(), ("DETALLE", "DESCRIPCION", "COMERCIO", "ESTABLECIMIENTO"))
+        col_fecha = _find_col(df.columns.tolist(), fecha_cands)
+        col_det = _find_col(df.columns.tolist(), det_cands)
         col_ars = _find_col(df.columns.tolist(), ("PESOS", "ARS", "IMPORTE ($)"))
-        col_usd = _find_col(df.columns.tolist(), ("DOLAR", "USD"))
+        col_usd = _find_col(df.columns.tolist(), ("DOLAR", "USD", "U$S"))
         col_imp = _find_col(df.columns.tolist(), ("IMPORTE", "MONTO"))
 
         if not col_fecha or not col_det:
-            raise ValueError("El Excel VISA debe contener columnas de Fecha y Detalle/Comercio.")
+            raise ValueError(
+                f"El Excel VISA debe contener columnas de Fecha y Detalle/Comercio. Columnas detectadas: {df.columns.tolist()}"
+            )
 
         movements: list[VISAMovement] = []
         incidencias = 0
@@ -156,7 +182,7 @@ class ExcelNormalizer:
             detalle_raw = str(row.get(col_det, "") or "").strip()
             fecha = _to_date(row.get(col_fecha))
             if not detalle_raw or detalle_raw.lower() == "nan" or fecha is None:
-                if detalle_raw and not _is_control_row(detalle_raw):
+                if detalle_raw and detalle_raw.lower() != "nan" and not _is_control_row(detalle_raw):
                     incidencias += 1
                 continue
             if _is_control_row(detalle_raw):

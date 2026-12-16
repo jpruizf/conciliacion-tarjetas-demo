@@ -93,17 +93,28 @@ class ConciliacionHandler(BaseHTTPRequestHandler):
             erp_path.write_bytes(erp_bytes)
             visa_path.write_bytes(visa_bytes)
 
-            report, _, generated = run_reconciliation(
-                erp_path=erp_path,
-                visa_path=visa_path,
-                output_path=out_path,
-                usd_to_ars_rate=usd_rate,
-                empresa=empresa,
-            )
+            try:
+                report, _, generated = run_reconciliation(
+                    erp_path=erp_path,
+                    visa_path=visa_path,
+                    output_path=out_path,
+                    usd_to_ars_rate=usd_rate,
+                    empresa=empresa,
+                )
+            except Exception as exc:
+                err = f"Error procesando archivos: {exc}".encode("utf-8")
+                self.send_response(HTTPStatus.BAD_REQUEST)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(err)))
+                self.end_headers()
+                self.wfile.write(err)
+                return
+
             if not report.valid or generated is None:
                 err = ("Errores de validación: " + "; ".join(report.errors)).encode("utf-8")
                 self.send_response(HTTPStatus.BAD_REQUEST)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(err)))
                 self.end_headers()
                 self.wfile.write(err)
                 return
